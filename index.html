@@ -1016,6 +1016,15 @@
   .pdf-sheet.pdf-page .sv-card { display: block; break-inside: avoid; margin: 0 0 10px; border-radius: 8px; }
   .pdf-sheet .sv-rank-1 { background: #ffe9a8 !important; color: #5a4100 !important; border-color: #d4a800 !important; }
   .pdf-sheet .area-tag, .pdf-sheet .site-tag { color: #0b5f58 !important; background: #e3f4f2 !important; border-color: #8fcac3 !important; }
+  .ps-row { display: flex; align-items: center; gap: 10px; }
+  .ps-row input[type=range] { flex: 1; accent-color: var(--accent); height: 28px; }
+  .ps-presets { display: flex; gap: 8px; margin: 12px 0; }
+  .ps-preset { flex: 1; padding: 8px 0; border-radius: 8px; border: 1px solid var(--border); background: var(--surface2); color: var(--text);
+    cursor: pointer; font-family: inherit; font-size: 13px; }
+  .ps-preset.active { background: var(--accent); border-color: var(--accent); color: #1a1200; font-weight: 700; }
+  .ps-sample { background: #fff; color: #111; border-radius: 8px; padding: 12px 14px; min-height: 46px; display: flex; align-items: center;
+    overflow: hidden; white-space: nowrap; }
+  .ps-note { font-size: 12px; color: var(--text-muted); margin-top: 8px; line-height: 1.5; }
   .pdf-busy { position: fixed; inset: 0; z-index: 100001; background: rgba(7,15,28,0.88); color: #fff; display: flex;
     flex-direction: column; align-items: center; justify-content: center; gap: 14px; font-size: 15px; padding: 20px; text-align: center; }
   .pdf-busy .btn { min-width: 220px; justify-content: center; }
@@ -3214,6 +3223,37 @@
   </div>
 </div>
 
+<!-- 列印設定 -->
+<div class="modal-overlay" id="modalPrint">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-header">
+      <h3>🖨️ 列印設定</h3>
+      <button class="modal-close" onclick="closeModal('modalPrint')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-label" style="margin-bottom:8px">文字大小 <b id="printScaleVal" style="color:var(--accent-light);margin-left:6px">100%</b></div>
+      <div class="ps-row">
+        <button class="btn btn-outline btn-sm" onclick="stepPrintScale(-5)" title="小一點">A－</button>
+        <input type="range" id="printScaleRange" min="70" max="150" step="5" value="100" oninput="updatePrintScaleUI(this.value)">
+        <button class="btn btn-outline btn-sm" onclick="stepPrintScale(5)" title="大一點">A＋</button>
+      </div>
+      <div class="ps-presets">
+        <button class="ps-preset" data-v="85" onclick="updatePrintScaleUI(85)">小</button>
+        <button class="ps-preset" data-v="100" onclick="updatePrintScaleUI(100)">標準</button>
+        <button class="ps-preset" data-v="115" onclick="updatePrintScaleUI(115)">大</button>
+        <button class="ps-preset" data-v="130" onclick="updatePrintScaleUI(130)">特大</button>
+      </div>
+      <div class="ps-sample"><span id="printScaleSample">1　王小明　店長　客戶名稱：範例商店</span></div>
+      <div class="ps-note">字越大，一頁放的資料越少、頁數越多。設定會記在這台裝置，下次列印沿用。</div>
+      <div class="ps-note" id="printPdfHint">這台 iPhone／iPad 會產生 PDF，再用分享選單列印或傳送。</div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('modalPrint')">取消</button>
+      <button class="btn btn-primary" onclick="confirmPrint()">🖨️ 列印</button>
+    </div>
+  </div>
+</div>
+
 <!-- 批次調整權限 -->
 <div class="modal-overlay" id="modalBatch">
   <div class="modal" style="max-width:460px">
@@ -5341,11 +5381,49 @@ function today() { return new Date().toISOString().split('T')[0]; }
 // ══════════════════════════════════════════
 //  PRINT
 // ══════════════════════════════════════════
+// ── 列印設定：文字大小（70%～150%，記在這台裝置）
+const PRINT_SCALE_KEY = 'skpro_print_scale';
+function printScale() {
+  let v = 100;
+  try { v = parseInt(localStorage.getItem(PRINT_SCALE_KEY), 10) || 100; } catch {}
+  return Math.min(150, Math.max(70, v));
+}
+let _printType = null;
 function printPage(type) {
+  _printType = type;
+  const v = printScale();
+  document.getElementById('printScaleRange').value = v;
+  updatePrintScaleUI(v);
+  document.getElementById('printPdfHint').style.display = (isIOS() && isStandaloneApp()) ? '' : 'none';
+  document.getElementById('modalPrint').classList.add('open');
+}
+function updatePrintScaleUI(v) {
+  v = Math.min(150, Math.max(70, Number(v) || 100));
+  document.getElementById('printScaleRange').value = v;
+  document.getElementById('printScaleVal').textContent = v + '%';
+  document.getElementById('printScaleSample').style.fontSize = (13 * v / 100) + 'px';
+  document.querySelectorAll('#modalPrint .ps-preset').forEach(b => b.classList.toggle('active', Number(b.dataset.v) === v));
+}
+function stepPrintScale(d) { updatePrintScaleUI(Number(document.getElementById('printScaleRange').value) + d); }
+function confirmPrint() {
+  const v = Number(document.getElementById('printScaleRange').value) || 100;
+  try { localStorage.setItem(PRINT_SCALE_KEY, String(v)); } catch {}
+  document.getElementById('modalPrint').classList.remove('open');
+  const type = _printType;
+  setTimeout(() => doPrintPage(type), 150); // 等視窗關掉再印，才不會把設定視窗印進去
+}
+// 電腦列印的文字大小（zoom 不吃 CSS 變數，直接寫一段只在列印時生效的樣式）
+function setPrintZoom(f) {
+  let el = document.getElementById('printZoomStyle');
+  if (!el) { el = document.createElement('style'); el.id = 'printZoomStyle'; document.head.appendChild(el); }
+  el.textContent = `@media print { .page.print-target > .container { zoom: ${Number(f) || 1}; } }`;
+}
+function doPrintPage(type) {
   // iPhone／iPad 加到主畫面的 App 會忽略列印指令（按了沒反應）：改成產生 PDF，再用分享選單列印或傳送
   if (isIOS() && isStandaloneApp()) { printPagePdf(type); return; }
   document.querySelectorAll('.page').forEach(p => p.classList.remove('print-target'));
   document.getElementById('page-' + type).classList.add('print-target');
+  setPrintZoom(printScale() / 100);
   window.print();
 }
 
@@ -5373,7 +5451,8 @@ function closePdfBusy() { const el = document.getElementById('pdfBusy'); if (el)
 
 // 店號一覽：每頁是一張 A4 橫式大小的版面，店卡分三直欄由上往下排滿，放不下的整張移到下一頁
 async function buildStoreviewPdf(page, title, stamp, wasMob) {
-  const PW = 1480, PH = Math.round(1480 * 200 / 287); // A4 橫式扣掉 5mm 邊界的比例
+  const f = printScale() / 100;  // 文字大小：版面寬度反比縮放，產生後一樣放滿整頁
+  const PW = Math.round(1480 / f), PH = Math.round(PW * 200 / 287); // A4 橫式扣掉 5mm 邊界的比例
   const cards = [...page.querySelectorAll('#storeviGrid .sv-card')];
   if (wasMob) document.body.classList.remove('mob-mode');
   const pages = [];
@@ -5404,7 +5483,7 @@ async function buildStoreviewPdf(page, title, stamp, wasMob) {
     const margin = 5, imgW = 297 - margin * 2;
     for (let i = 0; i < pages.length; i++) {
       pdfBusy(`<div style="font-size:30px">📄</div><div>正在產生「${escHtml(title)}」PDF…（${i + 1}/${pages.length} 頁）</div>`);
-      const canvas = await window.html2canvas(pages[i], { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, windowWidth: 1540 });
+      const canvas = await window.html2canvas(pages[i], { scale: 2 * f, backgroundColor: '#ffffff', useCORS: true, logging: false, windowWidth: PW + 60 });
       if (i) pdf.addPage();
       pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', margin, margin, imgW, canvas.height / canvas.width * imgW);
     }
@@ -5430,6 +5509,8 @@ async function printPagePdf(type) {
     else {
     sheet = document.createElement('div');
     sheet.className = 'pdf-sheet';
+    const f = printScale() / 100;
+    sheet.style.width = Math.round(1480 / f) + 'px';
     sheet.innerHTML = `<div class="pdf-title">新光保全管理系統　${escHtml(title)}</div><div class="pdf-date">列印時間：${stamp}</div>` +
       (page.querySelector('.container') || page).innerHTML;
     sheet.querySelectorAll('.section-title h2').forEach(h => h.closest('.section-header') && h.closest('.section-header').remove());
@@ -5442,7 +5523,7 @@ async function printPagePdf(type) {
     const blocks = [...sheet.querySelectorAll('.sv-card, .contact-card, .stat-card, .blueprint-card, .adm-card, .rpt-block, tr')]
       .map(el => { const r = el.getBoundingClientRect(); return [r.top - sheetTop, r.bottom - sheetTop]; })
       .filter(([t, b]) => b - t > 4);
-    const canvas = await window.html2canvas(sheet, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, windowWidth: 1540 });
+    const canvas = await window.html2canvas(sheet, { scale: 2 * f, backgroundColor: '#ffffff', useCORS: true, logging: false, windowWidth: Math.round(1480 / f) + 60 });
     const cssScale = canvas.height / sheet.offsetHeight;
     sheet.remove(); sheet = null;
     if (wasMob) { document.body.classList.add('mob-mode'); fitMobileNav(); }
@@ -7978,7 +8059,7 @@ function deleteBlueprint(id) {
 // 每分鐘、以及切回這個畫面時查一次 version.json，有新版就：
 //   沒在編輯（沒開任何視窗）→ 直接重新載入；正在編輯 → 顯示提示條，按了才更新，避免打到一半的資料不見。
 // 重新載入用 ?v=新版號 的網址，才不會又拿到瀏覽器暫存的舊網頁。
-const BUILD_ID = 'd0cb40fc0a61';
+const BUILD_ID = '8b51ac3d1532';
 let _newBuild = null;
 // 正在編輯：開著新增／編輯視窗、看大圖，或游標停在輸入框（例如儀表板的「今日值班」）
 function isBusyEditing() {
