@@ -1136,12 +1136,19 @@
   /* 這頁的卡片欄數要隨視窗寬度即時增減，所以不能被 .container 的
      1400px 上限卡住——否則視窗開得再大，也擠不出更多欄。 */
   #page-storeview .container { max-width: none; }
+  /* 自動調整：卡片寬度至少放得下一整列聯絡人（# 姓名 職稱 生日 手機），欄數依視窗寬度增減；
+     高度依內容，用小格子＋每張卡算好跨幾格，像磚牆一樣往上補滿，不會因為同一排有一張很長就留一大片空白 */
   .storeview-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 370px), 1fr));
+    grid-auto-rows: 4px;
+    column-gap: 14px;
+    row-gap: 0;
     margin-top: 16px;
+    align-items: start;
   }
+  .storeview-grid > .sv-card { margin-bottom: 14px; }
+  .storeview-grid > p { grid-column: 1 / -1; }
   .sv-card {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -1184,10 +1191,13 @@
     font-size: 11px;
     color: var(--text-muted);
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 3px 8px;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 3px 10px;
   }
-  .sv-info span { word-break: break-all; }
+  /* 編號、身份證這類數字不要從中間斷開；真的放不下才換行 */
+  .sv-info span { word-break: keep-all; overflow-wrap: anywhere; }
+  .sv-contacts-table td { white-space: nowrap; }
+  .sv-contacts-table td:nth-child(2) { white-space: normal; }
   .sv-info strong { color: var(--text-secondary); }
   .sv-contacts { padding: 8px 14px 12px; flex: 1; }
   .sv-contacts-title {
@@ -2080,7 +2090,8 @@
   body.mob-mode .blueprint-thumb, body.mob-mode .blueprint-thumb-empty, body.mob-mode .blueprint-thumb-doc { height: 190px; }
 
   /* 店號聯絡人一覽：一欄 */
-  body.mob-mode .storeview-grid { grid-template-columns: 1fr; gap: 12px; }
+  body.mob-mode .storeview-grid { grid-template-columns: 1fr; column-gap: 12px; }
+  body.mob-mode .storeview-grid > .sv-card { margin-bottom: 12px; }
 
   /* ── 啟動動畫：網頁一打開就蓋住整個畫面，登入畫面或主畫面準備好才淡出 ── */
   #splash {
@@ -6040,6 +6051,25 @@ function rocDate(v) {
   return `${y > 0 ? y : '民前' + (1 - y)}/${m[2].padStart(2, '0')}/${m[3].padStart(2, '0')}`;
 }
 
+// 店號一覽磚牆排版：每張卡依實際高度跨幾格（格高 4px），視窗大小一變就重算
+function layoutStoreView() {
+  const grid = document.getElementById('storeviGrid');
+  if (!grid || !grid.offsetParent) return;
+  const gap = document.body.classList.contains('mob-mode') ? 12 : 14;
+  grid.querySelectorAll(':scope > .sv-card').forEach(c => { c.style.gridRowEnd = ''; });
+  grid.querySelectorAll(':scope > .sv-card').forEach(c => {
+    c.style.gridRowEnd = 'span ' + Math.ceil((c.getBoundingClientRect().height + gap) / 4);
+  });
+}
+let _svLayoutW = 0;
+if (window.ResizeObserver) {
+  new ResizeObserver(entries => {
+    const w = Math.round(entries[0].contentRect.width);
+    if (w && w !== _svLayoutW) { _svLayoutW = w; requestAnimationFrame(layoutStoreView); }
+  }).observe(document.getElementById('storeviGrid') || document.body);
+}
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => layoutStoreView());
+
 function renderStoreView() {
   const q = (document.getElementById('storeviewSearch')?.value || '').toLowerCase();
   const hideEmpty = document.getElementById('storeviewHideEmpty')?.checked;
@@ -6130,6 +6160,7 @@ function renderStoreView() {
   }).join('');
 
   document.getElementById('storeviGrid').innerHTML = cards || '<p style="color:var(--text-muted);padding:20px">查無符合資料</p>';
+  layoutStoreView();
 }
 
 
@@ -8251,7 +8282,7 @@ function deleteBlueprint(id) {
 // 每分鐘、以及切回這個畫面時查一次 version.json，有新版就：
 //   沒在編輯（沒開任何視窗）→ 直接重新載入；正在編輯 → 顯示提示條，按了才更新，避免打到一半的資料不見。
 // 重新載入用 ?v=新版號 的網址，才不會又拿到瀏覽器暫存的舊網頁。
-const BUILD_ID = 'df7c828d63f7';
+const BUILD_ID = 'a6fa15310b72';
 let _newBuild = null;
 // 正在編輯：開著新增／編輯視窗、看大圖，或游標停在輸入框（例如儀表板的「今日值班」）
 function isBusyEditing() {
