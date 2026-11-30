@@ -2386,6 +2386,7 @@
       </div>
       <div class="section-actions">
         <a class="btn btn-outline btn-admin-only" href="https://www2.sks.com.tw/kman/changekmanreq.aspx" target="_blank" rel="noopener">📋 緊急聯絡人申請</a>
+        <button class="btn btn-outline" onclick="exportExcel('contacts')">📊 匯出Excel</button>
         <button class="btn btn-outline" onclick="exportCSV('contacts')">📤 匯出CSV</button>
         <button class="btn btn-outline" onclick="printPage('contacts')">🖨️ 列印</button>
         <button class="btn btn-primary" onclick="openModal('contact')">＋ 新增聯絡人</button>
@@ -2463,6 +2464,7 @@
         <h2>保全持卡卡號紀錄</h2>
       </div>
       <div class="section-actions">
+        <button class="btn btn-outline" onclick="exportExcel('cards')">📊 匯出Excel</button>
         <button class="btn btn-outline" onclick="exportCSV('cards')">📤 匯出CSV</button>
         <button class="btn btn-outline" onclick="printPage('cards')">🖨️ 列印</button>
         <button class="btn btn-primary" onclick="openModal('card')">＋ 新增卡號</button>
@@ -2518,6 +2520,7 @@
         <h2>鑰匙管理紀錄</h2>
       </div>
       <div class="section-actions">
+        <button class="btn btn-outline" onclick="exportExcel('keys')">📊 匯出Excel</button>
         <button class="btn btn-outline" onclick="exportCSV('keys')">📤 匯出CSV</button>
         <button class="btn btn-outline" onclick="printPage('keys')">🖨️ 列印</button>
         <button class="btn btn-primary" onclick="openModal('key')">＋ 新增鑰匙</button>
@@ -2574,6 +2577,7 @@
         <h2>客戶店號資料</h2>
       </div>
       <div class="section-actions">
+        <button class="btn btn-outline" onclick="exportExcel('stores')">📊 匯出Excel</button>
         <button class="btn btn-outline" onclick="exportCSV('stores')">📤 匯出CSV</button>
         <button class="btn btn-outline" onclick="printPage('stores')">🖨️ 列印</button>
         <button class="btn btn-primary" onclick="openModal('store')">＋ 新增店號</button>
@@ -2997,6 +3001,7 @@
         <h2>店號聯絡人一覽</h2>
       </div>
       <div class="section-actions">
+        <button class="btn btn-outline" onclick="exportExcel('storeview')">📊 匯出Excel</button>
         <button class="btn btn-outline" onclick="printPage('storeview')">🖨️ 列印</button>
       </div>
     </div>
@@ -5348,32 +5353,100 @@ function confirmDelete(type, id, msg) {
 // ══════════════════════════════════════════
 //  EXPORT CSV
 // ══════════════════════════════════════════
-function exportCSV(type) {
-  let rows, headers, filename;
+// 各頁要匯出的欄位與資料（CSV 和 Excel 共用）
+function siteText(site) { site = (site || '').trim(); return site.startsWith('區域:') ? '整個「' + site.slice(3) + '」' : site; }
+function exportTable(type) {
+  const LV = { 1: '一級', 2: '二級', 3: '三級' };
   if (type === 'contacts') {
-    headers = ['姓名','職稱','部門','聯絡層級','手機','市話','LINE/其他','生日','星座','生肖','關聯店號','狀態','備註','建立日期'];
-    rows = DB.get('contacts').map(c => { const z=zodiacFromBirthday(c.birthday); return [c.name,c.title,c.dept,{1:'一級',2:'二級',3:'三級'}[c.level]||c.level,c.mobile,c.phone,c.line,c.birthday||'',z.zodiac||'',z.chineseZodiac||'',getStoreNos(c).join('/'),c.status==='active'?'在職':'離職',c.note,c.createdAt]; });
-    filename = '新光保全_緊急聯絡人_' + today() + '.csv';
-  } else if (type === 'cards') {
-    headers = ['持卡人','卡號','類型','狀態','發卡日期','有效期限','可進入區域','備註'];
-    rows = DB.get('cards').map(c => [c.holder,c.number,{master:'主卡',sub:'副卡',temp:'臨時卡',visitor:'訪客卡'}[c.type]||c.type,{active:'啟用',inactive:'停用',lost:'掛失'}[c.status]||c.status,c.issued,c.expiry,c.areas,c.note]);
-    filename = '新光保全_保全卡號_' + today() + '.csv';
-  } else if (type === 'keys') {
-    headers = ['鑰匙編號','管理位置','類型','份數','當前持有人','借出時間','預計歸還','狀態','備註'];
-    rows = DB.get('keys').map(k => [k.code,k.location,{main:'主要',backup:'備用',master:'萬能',box:'保險箱'}[k.type]||k.type,k.qty,k.holder,k.borrowTime,k.returnTime,{in:'庫存',out:'借出',lost:'遺失'}[k.status]||k.status,k.note]);
-    filename = '新光保全_鑰匙管理_' + today() + '.csv';
-  } else {
-    headers = ['店號','店名','客戶名稱','客戶編號','主機編號','主機身份證','客戶地址'];
-    rows = DB.get('stores').map(s => [s.storeNo,s.storeName,s.customerName,s.customerId,s.hostNo,s.hostId,s.address]);
-    filename = '新光保全_客戶店號_' + today() + '.csv';
+    const all = [...DB.get('contacts'), ...DB.get('historicalContacts')];
+    return { title: '緊急聯絡人', widths: [10, 10, 10, 8, 14, 14, 18, 12, 8, 6, 22, 6, 24, 12],
+      headers: ['姓名','職稱','部門','聯絡層級','手機','市話','LINE/其他','生日','星座','生肖','關聯店號','狀態','備註','建立日期'],
+      rows: all.map(c => { const z = zodiacFromBirthday(c.birthday); return [c.name, c.title, c.dept, LV[c.level] || c.level, c.mobile, c.phone, c.line, c.birthday || '', z.zodiac || '', z.chineseZodiac || '', getStoreNos(c).join('、'), c.status === 'active' ? '在職' : '離職', c.note, c.createdAt]; }) };
   }
-  const bom = '﻿';
-  const csv = bom + [headers, ...rows].map(r => r.map(v => `"${(v||'').toString().replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  if (type === 'cards') {
+    return { title: '保全卡號', widths: [12, 16, 8, 6, 12, 12, 24, 16, 24, 10],
+      headers: ['持卡人','卡號','類型','狀態','發卡日期','有效期限','可進入區域','所屬地點','備註','建立者'],
+      rows: DB.get('cards').map(c => [c.holder, c.number, { master: '主卡', sub: '副卡', temp: '臨時卡', visitor: '訪客卡' }[c.type] || c.type, { active: '啟用', inactive: '停用', lost: '掛失' }[c.status] || c.status, c.issued, c.expiry, c.areas, siteText(c.site), c.note, c.createdBy]) };
+  }
+  if (type === 'keys') {
+    return { title: '鑰匙管理', widths: [14, 20, 8, 6, 12, 17, 17, 6, 16, 24],
+      headers: ['鑰匙編號','管理位置','類型','份數','當前持有人','借出時間','預計歸還','狀態','所屬地點','備註'],
+      rows: DB.get('keys').map(k => [k.code, k.location, { main: '主要', backup: '備用', master: '萬能', box: '保險箱' }[k.type] || k.type, k.qty, k.holder, (k.borrowTime || '').replace('T', ' '), (k.returnTime || '').replace('T', ' '), { in: '庫存', out: '借出', lost: '遺失' }[k.status] || k.status, siteText(k.site), k.note]) };
+  }
+  if (type === 'storeview') {
+    // 跟畫面一樣：依店號排序、套用目前選的區域；每個聯絡人一列，照聯絡人順位
+    let stores = DB.get('stores').slice().sort((a, b) => a.storeNo.localeCompare(b.storeNo));
+    const pick = (document.getElementById('storeviewArea') || {}).value || '';
+    if (pick === '__none__') stores = stores.filter(s => !(s.area || '').trim());
+    else if (pick) stores = stores.filter(s => (s.area || '').trim() === pick);
+    const contacts = [...DB.get('contacts'), ...DB.get('historicalContacts')];
+    const rows = [];
+    stores.forEach(s => {
+      const raw = contacts.filter(c => getStoreNos(c).includes(s.storeNo));
+      const list = [...sortByOrder(raw.filter(c => c.status === 'active'), s.storeNo), ...raw.filter(c => c.status !== 'active')];
+      const base = [s.storeNo, s.storeName, s.area, s.customerName, s.customerId, s.hostNo, s.address];
+      if (!list.length) rows.push([...base, '', '（尚無聯絡人）', '', '', '']);
+      list.forEach((c, i) => rows.push([...base, c.status === 'active' ? i + 1 : '離職', c.name, c.title, c.mobile, c.phone]));
+    });
+    return { title: '店號聯絡人一覽' + (pick && pick !== '__none__' ? '_' + pick : ''), widths: [8, 14, 10, 18, 14, 10, 30, 6, 10, 10, 14, 14],
+      headers: ['店號','店名','區域','客戶名稱','客戶編號','主機編號','地址','順位','姓名','職稱','手機','市話'], rows };
+  }
+  return { title: '客戶店號', widths: [8, 14, 10, 18, 14, 10, 14, 30],
+    headers: ['店號','店名','區域','客戶名稱','客戶編號','主機編號','主機身份證','客戶地址'],
+    rows: DB.get('stores').map(s => [s.storeNo, s.storeName, s.area, s.customerName, s.customerId, s.hostNo, s.hostId, s.address]) };
+}
+
+// 存檔：一般瀏覽器直接下載；iPhone 主畫面 App 不能下載，改用分享選單（存到檔案、傳 LINE）
+function saveExport(blob, filename) {
+  const file = new File([blob], filename, { type: blob.type });
+  if (isIOS() && isStandaloneApp() && navigator.canShare && navigator.canShare({ files: [file] })) {
+    pdfBusy('<div style="font-size:30px">✅</div><div>' + escHtml(filename) + ' 已產生</div>' +
+      '<button class="btn btn-primary" id="exportShareBtn">📤 分享／儲存到檔案</button>' +
+      '<button class="btn btn-outline" onclick="closePdfBusy()">關閉</button>');
+    document.getElementById('exportShareBtn').onclick = async () => {
+      try { await navigator.share({ files: [file], title: filename }); closePdfBusy(); } catch (e) { if (!e || e.name !== 'AbortError') toast('分享失敗', 'error'); }
+    };
+    return;
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.href = URL.createObjectURL(blob);
   a.download = filename;
+  document.body.appendChild(a);
   a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+function exportCSV(type) {
+  const { title, headers, rows } = exportTable(type);
+  const bom = '﻿';
+  const csv = bom + [headers, ...rows].map(r => r.map(v => `"${(v == null ? '' : v).toString().replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  saveExport(new Blob([csv], { type: 'text/csv;charset=utf-8' }), '新光保全_' + title + '_' + today() + '.csv');
   toast('CSV 匯出成功', 'success');
+}
+
+// ── 匯出 Excel（.xlsx）：用 SheetJS，第一次按才載入
+const XLSX_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+async function exportExcel(type) {
+  try {
+    await loadScriptOnce(XLSX_LIB);
+    const { title, headers, rows, widths } = exportTable(type);
+    const now = new Date();
+    const stamp = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    // 第 1 列標題、第 2 列匯出時間、第 4 列欄名，資料從第 5 列開始
+    const aoa = [[`新光保全管理系統　${title}`], [`匯出時間：${stamp}　共 ${rows.length} 筆`], [], headers,
+      ...rows.map(r => r.map(v => (v == null ? '' : v)))];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = (widths || headers.map(() => 14)).map(w => ({ wch: w }));
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: headers.length - 1 } }];
+    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 3, c: 0 }, e: { r: 3 + rows.length, c: headers.length - 1 } }) };
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, title.slice(0, 31).replace(/[\\/?*[\]:]/g, ''));
+    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    saveExport(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), '新光保全_' + title + '_' + today() + '.xlsx');
+    toast('Excel 匯出成功', 'success');
+  } catch (e) {
+    toast('匯出 Excel 失敗：' + ((e && e.message) || '請確認網路'), 'error');
+  }
 }
 
 function today() { return new Date().toISOString().split('T')[0]; }
@@ -8059,7 +8132,7 @@ function deleteBlueprint(id) {
 // 每分鐘、以及切回這個畫面時查一次 version.json，有新版就：
 //   沒在編輯（沒開任何視窗）→ 直接重新載入；正在編輯 → 顯示提示條，按了才更新，避免打到一半的資料不見。
 // 重新載入用 ?v=新版號 的網址，才不會又拿到瀏覽器暫存的舊網頁。
-const BUILD_ID = '8b51ac3d1532';
+const BUILD_ID = '77c418c0759e';
 let _newBuild = null;
 // 正在編輯：開著新增／編輯視窗、看大圖，或游標停在輸入框（例如儀表板的「今日值班」）
 function isBusyEditing() {
