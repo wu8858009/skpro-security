@@ -5426,8 +5426,116 @@ function exportCSV(type) {
 
 // ── 匯出 Excel（.xlsx）：用 SheetJS，第一次按才載入
 const XLSX_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+const EXCELJS_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+
+// 店號一覽：排成跟 PDF 一樣的店卡（三欄，每張卡＝店號＋店名、區域、客戶資料、聯絡人順位）
+async function exportStoreviewExcel() {
+  await loadScriptOnce(EXCELJS_LIB);
+  let stores = DB.get('stores').slice().sort((a, b) => a.storeNo.localeCompare(b.storeNo));
+  const pick = (document.getElementById('storeviewArea') || {}).value || '';
+  if (pick === '__none__') stores = stores.filter(s => !(s.area || '').trim());
+  else if (pick) stores = stores.filter(s => (s.area || '').trim() === pick);
+  const contacts = [...DB.get('contacts'), ...DB.get('historicalContacts')];
+  const title = '店號聯絡人一覽' + (pick && pick !== '__none__' ? '_' + pick : '');
+  const now = new Date();
+  const stamp = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(title.slice(0, 31).replace(/[\\/?*[\]:]/g, ''), {
+    pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.1, footer: 0.1 }, horizontalCentered: true },
+    views: [{ showGridLines: false }],
+  });
+  const LANES = 3, W = [5, 12, 10, 15], GAP = 2;
+  const cols = [];
+  for (let l = 0; l < LANES; l++) { cols.push(...W); if (l < LANES - 1) cols.push(GAP); }
+  ws.columns = cols.map(w => ({ width: w }));
+  const C0 = l => l * (W.length + 1) + 1; // 每張卡第一欄
+  const GOLD = 'FF8A6400', HEAD = 'FFF1F1F1', LINE = 'FFBBBBBB', SOFT = 'FFE2E2E2';
+  const font = (o = {}) => Object.assign({ name: '微軟正黑體', size: 10, color: { argb: 'FF111111' } }, o);
+  const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+  const total = cols.length;
+
+  ws.mergeCells(1, 1, 1, total);
+  Object.assign(ws.getCell(1, 1), { value: '新光保全管理系統　' + title, font: font({ size: 16, bold: true }) });
+  ws.getRow(1).height = 26;
+  ws.mergeCells(2, 1, 2, total);
+  Object.assign(ws.getCell(2, 1), { value: `匯出時間：${stamp}　共 ${stores.length} 間店`, font: font({ size: 9, color: { argb: 'FF555555' } }) });
+
+  const laneRow = [4, 4, 4]; // 每一欄下一張卡從哪一列開始
+  const put = (r, c, value, style = {}) => { const cell = ws.getCell(r, c); cell.value = value; Object.assign(cell, style); return cell; };
+  const span = (r, c1, c2, value, style) => { if (c2 > c1) ws.mergeCells(r, c1, r, c2); return put(r, c1, value, style); };
+  // 外框：卡片四周畫線
+  const box = (r1, r2, c1, c2) => {
+    for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+      const cell = ws.getCell(r, c);
+      const b = Object.assign({}, cell.border || {});
+      if (r === r1) b.top = { style: 'medium', color: { argb: 'FF999999' } };
+      if (r === r2) b.bottom = { style: 'medium', color: { argb: 'FF999999' } };
+      if (c === c1) b.left = { style: 'medium', color: { argb: 'FF999999' } };
+      if (c === c2) b.right = { style: 'medium', color: { argb: 'FF999999' } };
+      cell.border = b;
+    }
+  };
+
+  stores.forEach(s => {
+    const raw = contacts.filter(c => getStoreNos(c).includes(s.storeNo));
+    const active = sortByOrder(raw.filter(c => c.status === 'active'), s.storeNo);
+    const inactive = raw.filter(c => c.status !== 'active');
+    const lane = laneRow.indexOf(Math.min(...laneRow)); // 放到目前最短的那一欄（跟 PDF 一樣排滿）
+    const c = C0(lane), cEnd = c + W.length - 1;
+    let r = laneRow[lane];
+    const top = r;
+    // 卡片標題：店號｜店名｜在職人數
+    // 店號（可能是 A01.A02.A03 這種長店號，佔兩欄）｜店名
+    span(r, c, c + 1, s.storeNo, { font: font({ bold: true, size: 11, color: { argb: 'FFFFFFFF' } }), fill: fill(GOLD), alignment: { vertical: 'middle', horizontal: 'center', shrinkToFit: true } });
+    span(r, c + 2, cEnd, s.storeName || '─', { font: font({ bold: true, size: 12 }), fill: fill(HEAD), alignment: { vertical: 'middle', shrinkToFit: true } });
+    ws.getRow(r).height = Math.max(ws.getRow(r).height || 0, 22);
+    r++;
+    // 區域｜在職人數
+    span(r, c, c + 2, s.area ? '📍 ' + s.area : '', { font: font({ size: 9, bold: true, color: { argb: 'FF0B5F58' } }), fill: fill(s.area ? 'FFE3F4F2' : HEAD), alignment: { vertical: 'middle', shrinkToFit: true } });
+    put(r, cEnd, `${active.length} 在職${inactive.length ? ` / ${inactive.length} 離職` : ''}`, { font: font({ size: 9, color: { argb: 'FF555555' } }), fill: fill(s.area ? 'FFE3F4F2' : HEAD), alignment: { vertical: 'middle', horizontal: 'right', shrinkToFit: true } });
+    r++;
+    const info = [];
+    if (s.customerName) info.push(['客戶名稱', s.customerName]);
+    if (s.customerId) info.push(['客戶編號', s.customerId]);
+    if (s.hostNo) info.push(['主機編號', s.hostNo]);
+    if (s.hostId) info.push(['主機身份證', s.hostId]);
+    if (s.address) info.push(['地址', s.address]);
+    info.forEach(([k, v]) => {
+      span(r, c, cEnd, { richText: [{ text: k + '：', font: font({ bold: true, size: 9 }) }, { text: String(v), font: font({ size: 9, color: { argb: 'FF333333' } }) }] },
+        { alignment: { vertical: 'middle', shrinkToFit: true } });
+      r++;
+    });
+    // 聯絡人表頭
+    ['#', '姓名', '職稱', '手機'].forEach((h, i) => put(r, c + i, h, { font: font({ size: 9, bold: true, color: { argb: 'FF555555' } }), fill: fill('FFF7F7F7'),
+      alignment: { horizontal: i === 0 ? 'center' : 'left' }, border: { top: { style: 'thin', color: { argb: LINE } }, bottom: { style: 'thin', color: { argb: 'FF333333' } } } }));
+    r++;
+    const list = [...active.map((p, i) => [p, String(i + 1)]), ...inactive.map(p => [p, '離'])];
+    if (!list.length) { span(r, c, cEnd, '尚無聯絡人', { font: font({ italic: true, size: 9, color: { argb: 'FF777777' } }) }); r++; }
+    list.forEach(([p, rank], i) => {
+      const first = rank === '1';
+      const line = { bottom: { style: 'thin', color: { argb: SOFT } } };
+      const rowFill = first ? fill('FFFFF8E1') : undefined;
+      put(r, c, rank, { font: font({ bold: true, color: { argb: first ? 'FF5A4100' : 'FF333333' } }), fill: first ? fill('FFFFE9A8') : fill('FFEEEEEE'),
+        alignment: { horizontal: 'center', vertical: 'middle' }, border: line });
+      put(r, c + 1, p.name, { font: font({ bold: true, size: 11, color: { argb: rank === '離' ? 'FF999999' : 'FF111111' } }), fill: rowFill, border: line, alignment: { vertical: 'middle', shrinkToFit: true } });
+      put(r, c + 2, p.title || '─', { font: font({ size: 9, color: { argb: 'FF555555' } }), fill: rowFill, border: line, alignment: { vertical: 'middle', shrinkToFit: true } });
+      put(r, c + 3, p.mobile || '─', { font: font({ name: 'Consolas', size: 10.5, bold: true }), fill: rowFill, border: line, alignment: { vertical: 'middle' } });
+      ws.getRow(r).height = Math.max(ws.getRow(r).height || 0, 18);
+      r++;
+    });
+    box(top, r - 1, c, cEnd);
+    laneRow[lane] = r + 1; // 卡片之間空一列
+  });
+
+  const out = await wb.xlsx.writeBuffer();
+  saveExport(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), '新光保全_' + title + '_' + today() + '.xlsx');
+}
+
 async function exportExcel(type) {
   try {
+    if (type === 'storeview') { await exportStoreviewExcel(); toast('Excel 匯出成功', 'success'); return; }
     await loadScriptOnce(XLSX_LIB);
     const { title, headers, rows, widths } = exportTable(type);
     const now = new Date();
@@ -8132,7 +8240,7 @@ function deleteBlueprint(id) {
 // 每分鐘、以及切回這個畫面時查一次 version.json，有新版就：
 //   沒在編輯（沒開任何視窗）→ 直接重新載入；正在編輯 → 顯示提示條，按了才更新，避免打到一半的資料不見。
 // 重新載入用 ?v=新版號 的網址，才不會又拿到瀏覽器暫存的舊網頁。
-const BUILD_ID = '77c418c0759e';
+const BUILD_ID = '50effb9d41f5';
 let _newBuild = null;
 // 正在編輯：開著新增／編輯視窗、看大圖，或游標停在輸入框（例如儀表板的「今日值班」）
 function isBusyEditing() {
