@@ -1238,6 +1238,7 @@
   tr.sv-dragging .sv-drag { cursor: grabbing; color: var(--accent-light); border-color: var(--accent); }
   body.sv-drag-active, body.sv-drag-active * { cursor: grabbing !important; user-select: none !important; }
   body.mob-mode .sv-drag { width: 36px; height: 32px; font-size: 17px; }
+  .sv-bd { font-family: 'Consolas', monospace; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
   .sv-level-badge {
     display: inline-block;
     font-size: 9px;
@@ -5446,7 +5447,7 @@ async function exportStoreviewExcel() {
       margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.1, footer: 0.1 }, horizontalCentered: true },
     views: [{ showGridLines: false }],
   });
-  const LANES = 3, W = [5, 12, 10, 15], GAP = 2;
+  const LANES = 3, W = [5, 12, 9, 10, 15], GAP = 2;
   const cols = [];
   for (let l = 0; l < LANES; l++) { cols.push(...W); if (l < LANES - 1) cols.push(GAP); }
   ws.columns = cols.map(w => ({ width: w }));
@@ -5493,7 +5494,7 @@ async function exportStoreviewExcel() {
     ws.getRow(r).height = Math.max(ws.getRow(r).height || 0, 22);
     r++;
     // 區域｜在職人數
-    span(r, c, c + 2, s.area ? '📍 ' + s.area : '', { font: font({ size: 9, bold: true, color: { argb: 'FF0B5F58' } }), fill: fill(s.area ? 'FFE3F4F2' : HEAD), alignment: { vertical: 'middle', shrinkToFit: true } });
+    span(r, c, cEnd - 1, s.area ? '📍 ' + s.area : '', { font: font({ size: 9, bold: true, color: { argb: 'FF0B5F58' } }), fill: fill(s.area ? 'FFE3F4F2' : HEAD), alignment: { vertical: 'middle', shrinkToFit: true } });
     put(r, cEnd, `${active.length} 在職${inactive.length ? ` / ${inactive.length} 離職` : ''}`, { font: font({ size: 9, color: { argb: 'FF555555' } }), fill: fill(s.area ? 'FFE3F4F2' : HEAD), alignment: { vertical: 'middle', horizontal: 'right', shrinkToFit: true } });
     r++;
     const info = [];
@@ -5508,7 +5509,7 @@ async function exportStoreviewExcel() {
       r++;
     });
     // 聯絡人表頭
-    ['#', '姓名', '職稱', '手機'].forEach((h, i) => put(r, c + i, h, { font: font({ size: 9, bold: true, color: { argb: 'FF555555' } }), fill: fill('FFF7F7F7'),
+    ['#', '姓名', '職稱', '生日', '手機'].forEach((h, i) => put(r, c + i, h, { font: font({ size: 9, bold: true, color: { argb: 'FF555555' } }), fill: fill('FFF7F7F7'),
       alignment: { horizontal: i === 0 ? 'center' : 'left' }, border: { top: { style: 'thin', color: { argb: LINE } }, bottom: { style: 'thin', color: { argb: 'FF333333' } } } }));
     r++;
     const list = [...active.map((p, i) => [p, String(i + 1)]), ...inactive.map(p => [p, '離'])];
@@ -5521,7 +5522,8 @@ async function exportStoreviewExcel() {
         alignment: { horizontal: 'center', vertical: 'middle' }, border: line });
       put(r, c + 1, p.name, { font: font({ bold: true, size: 11, color: { argb: rank === '離' ? 'FF999999' : 'FF111111' } }), fill: rowFill, border: line, alignment: { vertical: 'middle', shrinkToFit: true } });
       put(r, c + 2, p.title || '─', { font: font({ size: 9, color: { argb: 'FF555555' } }), fill: rowFill, border: line, alignment: { vertical: 'middle', shrinkToFit: true } });
-      put(r, c + 3, p.mobile || '─', { font: font({ name: 'Consolas', size: 10.5, bold: true }), fill: rowFill, border: line, alignment: { vertical: 'middle' } });
+      put(r, c + 3, rocDate(p.birthday) || '─', { font: font({ name: 'Consolas', size: 9.5, color: { argb: 'FF444444' } }), fill: rowFill, border: line, alignment: { vertical: 'middle' } });
+      put(r, c + 4, p.mobile || '─', { font: font({ name: 'Consolas', size: 10.5, bold: true }), fill: rowFill, border: line, alignment: { vertical: 'middle' } });
       ws.getRow(r).height = Math.max(ws.getRow(r).height || 0, 18);
       r++;
     });
@@ -6030,6 +6032,14 @@ function moveSvContact(storeNo, contactId, dir) {
 // ══════════════════════════════════════════
 //  STORE VIEW (店號聯絡人一覽)
 // ══════════════════════════════════════════
+// 西元生日 → 民國（1992/05/07 → 81/05/07）
+function rocDate(v) {
+  const m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(String(v || '').trim());
+  if (!m) return '';
+  const y = Number(m[1]) - 1911;
+  return `${y > 0 ? y : '民前' + (1 - y)}/${m[2].padStart(2, '0')}/${m[3].padStart(2, '0')}`;
+}
+
 function renderStoreView() {
   const q = (document.getElementById('storeviewSearch')?.value || '').toLowerCase();
   const hideEmpty = document.getElementById('storeviewHideEmpty')?.checked;
@@ -6080,6 +6090,7 @@ function renderStoreView() {
               ${isInactive ? '<span style="font-size:10px;color:var(--text-muted);margin-left:4px;padding:1px 5px;border:1px solid rgba(255,255,255,0.15);border-radius:3px">離職</span>' : ''}
             </td>
             <td><span class="sv-level-badge">${c.title || '─'}</span></td>
+            <td class="sv-bd">${rocDate(c.birthday) || '─'}</td>
             <td style="font-family:monospace;font-size:11px">
               <a href="tel:${c.mobile.replace(/-/g,'')}" style="color:${isInactive?'var(--text-muted)':'var(--accent-light)'};text-decoration:none">${c.mobile || '─'}</a>
             </td>
@@ -6090,7 +6101,7 @@ function renderStoreView() {
             </td>
           </tr>`;
         }).join('')
-      : `<tr><td colspan="5" class="sv-empty">尚無聯絡人</td></tr>`;
+      : `<tr><td colspan="6" class="sv-empty">尚無聯絡人</td></tr>`;
 
     const infoRows = [
       s.customerName ? `<span><strong>客戶名稱：</strong>${s.customerName}</span>` : '',
@@ -6111,7 +6122,7 @@ function renderStoreView() {
       <div class="sv-contacts">
         <div class="sv-contacts-title">聯絡人順位 ${canReorderSv() ? '<span class="sv-hint" style="font-size:10px;color:var(--text-muted);font-weight:400">（按住 ☰ 上下拖曳調整，所有裝置同步）</span>' : ''}</div>
         <table class="sv-contacts-table">
-          <thead><tr><th style="width:28px">#</th><th>姓名</th><th>職稱</th><th>手機</th><th></th></tr></thead>
+          <thead><tr><th style="width:28px">#</th><th>姓名</th><th>職稱</th><th>生日</th><th>手機</th><th></th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>
@@ -8240,7 +8251,7 @@ function deleteBlueprint(id) {
 // 每分鐘、以及切回這個畫面時查一次 version.json，有新版就：
 //   沒在編輯（沒開任何視窗）→ 直接重新載入；正在編輯 → 顯示提示條，按了才更新，避免打到一半的資料不見。
 // 重新載入用 ?v=新版號 的網址，才不會又拿到瀏覽器暫存的舊網頁。
-const BUILD_ID = '50effb9d41f5';
+const BUILD_ID = 'df7c828d63f7';
 let _newBuild = null;
 // 正在編輯：開著新增／編輯視窗、看大圖，或游標停在輸入框（例如儀表板的「今日值班」）
 function isBusyEditing() {
