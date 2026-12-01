@@ -3128,7 +3128,7 @@
           <h3>🧩 權限群組</h3>
           <p class="card-desc">先建好幾種權限範本（能看的頁面＋能看的店號），帳號選一個群組就套用；修改群組，所有套用的帳號一起改。</p>
         </div>
-        <button class="btn btn-primary btn-sm" onclick="openGroupModal()">＋ 新增群組</button>
+        <button class="btn btn-primary btn-sm" id="addGroupBtn" onclick="openGroupModal()">＋ 新增群組</button>
       </div>
       <div class="pg-grid" id="groupsGrid"></div>
     </div>
@@ -6917,7 +6917,7 @@ async function loadAllData() {
   const [syncAt, contacts, cards, keys, stores, announcements, blueprints, policy, duty, users, groups, continuousEntry] = await Promise.all([
     CLOUD_URL ? apiJson(syncPath()).catch(() => null) : null,
     pageList(canSeePage('storeview') ? 'storeview' : 'contacts', '/contacts'), pageList('cards', '/cards'), pageList('keys', '/keys'), apiJson('/stores'),
-    apiJson('/announcements'), pageList('blueprints', '/blueprints'), apiJson('/systempolicy'),
+    pageList('dashboard', '/announcements'), pageList('blueprints', '/blueprints'), apiJson('/systempolicy'),
     apiJson('/appsettings/duty').then(r => (r && r.value) || '').catch(() => ''),
     isAdmin ? apiJson('/users').catch(() => []) : [],
     isAdmin && CLOUD_URL ? apiJson('/groups').catch(() => []) : [],
@@ -7191,6 +7191,11 @@ function openUserModal(id) {
   const roleSel = document.getElementById('u_role');
   roleSel.disabled = lockRole;
   roleSel.title = lockRole ? '不能改自己的總管理員角色，請由另一位總管理員操作' : '';
+  // 一般管理員：只能管檢視員；編輯自己時只能改姓名（角色、頁籤、店號要由總管理員調整）
+  const meSuper = !!(me && me.role === 'superadmin');
+  _userModalSelfLimited = !!(editing && me && editing.id === me.id && !meSuper);
+  [...roleSel.options].forEach(o => { o.disabled = !meSuper && o.value !== 'viewer' && !_userModalSelfLimited; });
+  if (_userModalSelfLimited) { roleSel.disabled = true; roleSel.title = '自己的角色和權限要請總管理員調整'; }
   fillUserGroupSelect(editing ? editing.groupId : null);
   onUserGroupChange();
   onRoleChange(); // 根據角色灰掉整個區塊
@@ -7361,6 +7366,10 @@ function renderGroups() {
   const card = document.getElementById('permGroupsCard');
   if (!grid || !card) return;
   card.style.display = CLOUD_URL ? '' : 'none';
+  // 權限群組只有總管理員能新增、修改（群組會套到管理員身上）
+  const gSuper = !!(_currentUser && _currentUser.role === 'superadmin');
+  const addBtn = document.getElementById('addGroupBtn');
+  if (addBtn) addBtn.style.display = gSuper ? '' : 'none';
   const groups = getGroups();
   if (!groups.length) {
     grid.innerHTML = '<div class="pg-empty">還沒有權限群組。按「＋ 新增群組」建立，例如「店長」只看自己的店、「巡邏員」只看聯絡人和鑰匙。</div>';
@@ -7370,8 +7379,8 @@ function renderGroups() {
     <div class="pg-item">
       <div class="pg-item-top">
         <span class="pg-item-name" title="${escHtml(g.name)}">🧩 ${escHtml(g.name)}</span>
-        <button class="btn btn-sm" onclick="openGroupModal(${g.id})" title="編輯">✏️</button>
-        <button class="btn btn-sm btn-danger" onclick="deleteGroup(${g.id})" title="刪除">🗑️</button>
+        ${gSuper ? `<button class="btn btn-sm" onclick="openGroupModal(${g.id})" title="編輯">✏️</button>
+        <button class="btn btn-sm btn-danger" onclick="deleteGroup(${g.id})" title="刪除">🗑️</button>` : ''}
       </div>
       ${g.description ? `<div class="pg-item-desc">${escHtml(g.description)}</div>` : ''}
       <div class="pg-item-row"><b>頁籤</b>${pagesTags(g.allowedPages)}</div>
@@ -7468,10 +7477,11 @@ function onUserGroupChange() {
 }
 
 // 總管理員不受限、或套用了群組 → 頁籤和店號區灰掉不能改
+let _userModalSelfLimited = false;
 function updatePermSectionsState() {
   const isSuper = document.getElementById('u_role').value === 'superadmin';
   const g = isSuper ? null : findGroup(+document.getElementById('u_groupId').value);
-  const lock = isSuper || !!g;
+  const lock = isSuper || !!g || _userModalSelfLimited;
   ['u_pages_group', 'u_storeview_group'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -7479,11 +7489,16 @@ function updatePermSectionsState() {
     el.style.pointerEvents = lock ? 'none' : '';
   });
   const groupWrap = document.getElementById('u_group_group');
-  if (groupWrap) groupWrap.style.display = !CLOUD_URL || isSuper ? 'none' : '';
+  if (groupWrap) {
+    groupWrap.style.display = !CLOUD_URL || isSuper ? 'none' : '';
+    const gs = document.getElementById('u_groupId');
+    if (gs) gs.disabled = _userModalSelfLimited;
+  }
   const hint = document.getElementById('u_group_hint');
   if (hint) {
-    hint.style.display = g ? '' : 'none';
-    hint.textContent = g ? `依權限群組「${g.name}」設定，下方頁籤和店號不能個別改。要修改請編輯該群組，或改成「不套用群組」。` : '';
+    hint.style.display = g || _userModalSelfLimited ? '' : 'none';
+    hint.textContent = _userModalSelfLimited ? '這是你自己的帳號：只能改姓名，可用頁籤和店號要請總管理員調整。'
+      : g ? `依權限群組「${g.name}」設定，下方頁籤和店號不能個別改。要修改請編輯該群組，或改成「不套用群組」。` : '';
   }
 }
 
@@ -7512,8 +7527,14 @@ async function saveUser() {
   }
 
   // 讀取頁籤勾選、店號觀看清單（superadmin 不限制，存 null；全選 = null；部分勾選 = 陣列）
-  const allowedPages = role !== 'superadmin' ? readPagesChecklist('u_pages_checklist') : null;
-  const allowedStoreNos = role !== 'superadmin' ? readStorePermList('u_store_perm_list') : null;
+  let allowedPages = role !== 'superadmin' ? readPagesChecklist('u_pages_checklist') : null;
+  let allowedStoreNos = role !== 'superadmin' ? readStorePermList('u_store_perm_list') : null;
+  // 有範圍限制的管理員「全選」＝自己能看的全部，不是不限制（雲端不允許給超過自己的範圍）
+  const meScope = getCurrentUser();
+  if (meScope && meScope.role !== 'superadmin') {
+    if (!allowedPages && meScope.allowedPages && meScope.allowedPages.length) allowedPages = [...meScope.allowedPages];
+    if (!allowedStoreNos && meScope.allowedStoreNos && meScope.allowedStoreNos.length) allowedStoreNos = [...meScope.allowedStoreNos];
+  }
   // 權限群組（總管理員不套用）
   const groupId = role !== 'superadmin' && CLOUD_URL ? (+document.getElementById('u_groupId').value || null) : null;
 
@@ -8024,7 +8045,11 @@ function renderUsers() {
 
     // ── 動作按鈕 ──
     let actions;
-    if (isPending) {
+    const meIsSuper = !!(currentUser && currentUser.role === 'superadmin');
+    if (!meIsSuper && u.role !== 'viewer') {
+      actions = isSelf ? `<button class="btn btn-sm" onclick="openUserModal(${u.id})" title="編輯姓名">✏️</button>`
+        : '<span style="color:var(--text-muted);font-size:12px">由總管理員管理</span>';
+    } else if (isPending) {
       actions = `<button class="btn btn-sm btn-success" onclick="approveUser(${u.id})">核准</button>
                  <button class="btn btn-sm btn-warning" onclick="rejectUser(${u.id})">拒絕</button>
                  <button class="btn btn-sm btn-danger"  onclick="deleteUser(${u.id})">刪除</button>`;
@@ -8282,7 +8307,7 @@ function deleteBlueprint(id) {
 // 每分鐘、以及切回這個畫面時查一次 version.json，有新版就：
 //   沒在編輯（沒開任何視窗）→ 直接重新載入；正在編輯 → 顯示提示條，按了才更新，避免打到一半的資料不見。
 // 重新載入用 ?v=新版號 的網址，才不會又拿到瀏覽器暫存的舊網頁。
-const BUILD_ID = 'a6fa15310b72';
+const BUILD_ID = '9f7dd4d80343';
 let _newBuild = null;
 // 正在編輯：開著新增／編輯視窗、看大圖，或游標停在輸入框（例如儀表板的「今日值班」）
 function isBusyEditing() {
